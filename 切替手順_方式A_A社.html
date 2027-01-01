@@ -27,7 +27,7 @@
       <h2>現行の切替手順</h2>
       <ol>
         <li>切替先の Supabase プロジェクトを用意する</li>
-        <li><code>cloud-config.json</code> の URL / anon key / enabled を更新する</li>
+        <li><code>cloud-config.json</code> の URL / anon key / enabled を更新し、<code>index.html</code> の埋め込み設定も同じ値にする（違うと自動の検査で止まる）</li>
         <li><code>main</code> に commit / push する</li>
         <li>GitHub Pages 反映後、各端末でハードリロードする</li>
         <li>右上が <code>接続: Cloud（同期完了）</code> になることを確認する</li>

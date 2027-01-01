@@ -8,7 +8,7 @@
 | Supabaseプロジェクト | 本番共有プロジェクト |
 | Project ID | `xrmczawpwpctbpuebddi` |
 | Project URL | `https://xrmczawpwpctbpuebddi.supabase.co` |
-| 公開キー | `cloud-config.json` に保存。2026-10-09 に新形式の Publishable key（`sb_publishable_...`、名前 default）へ切替済み。旧形式の anon キーはまだ有効（無効化は `tasks/todo.md` 参照） |
+| 公開キー | `cloud-config.json` に保存。2026-10-09 に新形式の Publishable key（`sb_publishable_...`、名前 default）へ切替済み。旧形式の anon キーは 2026-11-13 に無効化済み |
 | Supabase アカウント | きょうしん輸送さんの Google アカウントで作った組織（Free プラン・請求なし）。保守担当の個人アカウントの組織とは別 |
 | デフォルトブランチ | `main` |
 | 配信 | GitHub Actions がテスト合格後に GitHub Pages へ反映（2026-10-09〜）。`master` は `main` のミラー（配信には使わない） |

@@ -115,6 +115,38 @@ function csvQ(v) {
 }
 
 /**
+ * CSV ファイルの中身を文字列にする。UTF-8 として読めなければ Shift_JIS（Excel の「CSV（コンマ区切り）」）として読む。
+ * 先頭の BOM は取り除く。
+ * @param {ArrayBuffer} buffer
+ * @returns {string}
+ */
+function decodeCsvBuffer(buffer) {
+    const bytes = new Uint8Array(buffer);
+    const hasBom = bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF;
+    let text = new TextDecoder('utf-8').decode(bytes);
+    // 読めない文字は U+FFFD になる。ほとんど読めなければ Shift_JIS。少しだけなら、UTF-8 のファイルの一部が壊れている
+    // （そこで Shift_JIS として読むと、残りの日本語まで全部化ける。U+FFFD は取り込む側で見つけて知らせる）
+    const broken = (text.match(/\uFFFD/g) || []).length;
+    const readable = (text.match(/[^\x00-\x7F\uFFFD]/g) || []).length;
+    if (!hasBom && broken > readable) text = new TextDecoder('shift_jis').decode(bytes);
+    return text.replace(/^\uFEFF/, '');
+}
+
+/**
+ * CSV の数字を読む。全角・桁区切り・円記号は読み替える。
+ * 数字として読めない値（「未定」「1e3」など）とマイナス（「-500」「▲1,000」）は NaN を返す
+ * （0円や別の金額として黙って取り込まないため。toNumber とは役割が違う）。
+ * @param {unknown} v
+ * @returns {number}
+ */
+function parseCsvNumber(v) {
+    let s = String(v == null ? '' : v);
+    try { s = s.normalize('NFKC'); } catch (_) {}
+    s = s.replace(/[\s,¥\\]/g, '').replace(/円$/, '');
+    return /^\d+(\.\d+)?$/.test(s) ? Number(s) : NaN;
+}
+
+/**
  * 検索用の文字列正規化: 半角/全角カナ・英数字の揺れを NFKC で吸収し小文字化
  * @param {unknown} s
  * @returns {string}
@@ -219,13 +251,14 @@ function cloudErrorStatus(e) {
 
 /**
  * 何度送り直しても成功しない種類のエラーか（データの形が不正など）。
- * 401/403（接続キーの問題）・408/409/429（一時的・競合）は送り直す価値があるので false。
+ * 401/403（接続キーの問題）・402（Supabase の利用制限中）・404（接続先の設定）・408/409/429（一時的・競合）は、
+ * 受注の中身の問題ではなく、解消すれば届くので false（退避せずに送信待ちのまま残す）。
  * @param {unknown} e
  * @returns {boolean}
  */
 function isPermanentCloudError(e) {
     const s = cloudErrorStatus(e);
-    return s >= 400 && s < 500 && [401, 403, 408, 409, 429].indexOf(s) === -1;
+    return s >= 400 && s < 500 && [401, 402, 403, 404, 408, 409, 429].indexOf(s) === -1;
 }
 
 /**
