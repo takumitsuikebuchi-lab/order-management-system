@@ -2613,3 +2613,201 @@ test('an edit made in another tab while a new order is being sent survives a fai
   await settle(a);
   expect(cloudList(fake, ['amount_net', 'instructions'])).toEqual(['R261009-001:先の受注商事:1000:', 'R261009-002:送信中の商事:50000:タブBの備考']);
 });
+
+// ======================================================================
+// 運送書面（運送申込書・運送引受書・運送依頼書・実運送体制管理簿）
+// どれも読み取りだけで、受注データを書き換えず、クラウドにも何も送らないことを確かめる。
+// ======================================================================
+
+async function openTransportDocs(page) {
+  await page.locator('.action-bar').getByRole('button', { name: /申込書・引受書/ }).click();
+  await expect(page.locator('#transportDocsModal')).toBeVisible();
+}
+const printTransportDocs = page => page.locator('#transportDocsModal').getByRole('button', { name: '印刷画面を開く' }).click();
+const printedHtml = (page, i = 0) => page.evaluate(n => window.__printWrites[n].html, i);
+const docsOf = html => html.split('<div class="doc">').slice(1);
+const subOrder = (id, no, date, customer, memo, extra = {}) => localOrder(id, no, date, customer, { driver: '利用運送', vehicle: '利用運送', instructions: memo, ...extra });
+async function bootDocs(page, orders, customers, answer = () => true) {
+  await freezeDate(page, '2026-10-09T10:00:00+09:00');
+  await useLocalOnly(page, orders, { customers });
+  await installPrintCapture(page);
+  const dialogs = [];
+  page.on('dialog', async d => { dialogs.push(d.message()); if (answer(d.message())) await d.accept(); else await d.dismiss(); });
+  await page.goto('/');
+  return dialogs;
+}
+
+test('application and acceptance letters come out as a pair for each shipper, and no order is changed', async ({ page }) => {
+  const dialogs = await bootDocs(page, [
+    localOrder('a1', 'R261009-001', '2026-10-05', '引受テスト商事'),
+    localOrder('a2', 'R261009-002', '2026-10-06', '引受テスト商事', { cargo: '高速代', quantity: 1, unit: '式', packaging: '', unitPrice: 1200, amountNet: 1200, amountGross: 1320 }),
+    localOrder('a3', 'R261009-003', '2026-10-07', '別荷主<b>商事</b>', { unitPrice: 200, amountNet: 2000, amountGross: 2200 })
+  ], [{ name: '株式会社 引受テスト商事', address: '岩見沢市（テスト）', tel: '000-1111' }, { name: '別荷主<b>商事</b>', address: '三笠市（テスト）', tel: '' }]);
+  await page.locator('#selectAll').check();
+  const before = await page.evaluate(() => localStorage.getItem('orders'));
+
+  await openTransportDocs(page);
+  await expect(page.locator('#transportDocIssueDate')).toHaveValue('2026-10-09');
+  await expect(page.locator('#transportDocPayment')).toHaveValue('月末締め・請求書記載の期日までに銀行振込');
+  await page.locator('#transportDocStaff').fill('テスト担当');
+  await printTransportDocs(page);
+  await expect.poll(() => page.evaluate(() => window.__printWrites.length)).toBe(1);
+  await expect(page.locator('#transportDocsModal')).toBeHidden();
+  const html = await printedHtml(page);
+  const docs = docsOf(html);
+  expect(docs.map(d => (d.match(/<h1>(.*?)<\/h1>/) || [])[1])).toEqual(['運送申込書', '運送引受書', '運送申込書', '運送引受書']);
+  expect(html).toMatch(/<title>運送申込書・引受書_[^<]*ほか1件_20261009<\/title>/);
+  expect(html).toContain("script-src 'none'");
+  // 申込書: 日付と担当者は荷主が書く。当社の側の日付・車両は入れない
+  expect(docs[0]).toContain('貨物自動車運送事業法第12条第1項に基づく書面');
+  expect(docs[0]).toContain('申込日：令和　　　年　　　月　　　日');
+  expect(docs[0]).toContain('上記のとおり運送を申し込みます');
+  expect(docs[0]).toContain('ご担当者：');
+  expect(docs[0]).not.toContain('令和8年10月9日');
+  expect(docs[0]).not.toContain('車両番号');
+  // 引受書: 当社から荷主へ
+  expect(docs[1]).toContain('交付日：令和8年10月9日');
+  expect(docs[1]).toContain('上記のとおり運送を引き受けます');
+  expect(docs[1]).toContain('テスト車両1');
+  // どちらにも同じ運送の中身と金額（運賃1,000＋有料道路1,200＝2,200、消費税220、合計2,420）
+  for (const d of docs.slice(0, 2)) {
+    for (const t of ['株式会社 引受テスト商事', '岩見沢市（テスト）', '000-1111', 'テスト担当', '2026/10/05', '札幌市（テスト）', '旭川市（テスト）', 'トマト', '10ケース ／ ダンボール', '有料道路利用料</th><td class="num">1,200円', '2,200円', '220円', '2,420円', '月末締め・請求書記載の期日までに銀行振込']) expect(d).toContain(t);
+  }
+  expect(docs[2]).toContain('有料道路利用料</th><td class="num">無し');
+  expect(html).toContain('別荷主&lt;b&gt;商事&lt;/b&gt;');
+  expect(html).not.toContain('<b>商事</b>');
+  expect(dialogs).toEqual([]);
+  expect(await page.evaluate(() => localStorage.getItem('orders'))).toBe(before);
+
+  // 担当者名は次回も入っている。片方だけでも出せる
+  await openTransportDocs(page);
+  await expect(page.locator('#transportDocStaff')).toHaveValue('テスト担当');
+  await page.locator('#transportDocApplication').uncheck();
+  await printTransportDocs(page);
+  await expect.poll(() => page.evaluate(() => window.__printWrites.length)).toBe(2);
+  expect(await printedHtml(page, 1)).not.toContain('運送申込書');
+});
+
+test('hand-entered work and tolls are refused for several shippers, and empty required items are announced', async ({ page }) => {
+  const dialogs = await bootDocs(page, [
+    localOrder('b1', 'R261009-011', '2026-10-05', '住所あり商事'),
+    localOrder('b2', 'R261009-012', '2026-10-06', '住所なし商事', { unitPrice: 0, amountNet: 0, amountGross: 0 })
+  ], [{ name: '住所あり商事', address: '岩見沢市（テスト）', tel: '' }], m => !/空いたまま/.test(m));
+  await openTransportDocs(page);
+  await expect(page.locator('#transportDocsNote')).toContainText('受注が選ばれていません');
+  await printTransportDocs(page);
+  await expect.poll(() => dialogs.join()).toContain('印刷する受注を選んでください');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#transportDocsModal')).toBeHidden();
+
+  await page.locator('#selectAll').check();
+  await openTransportDocs(page);
+  await page.locator('#transportDocExtras summary').click();
+  await page.locator('#transportDocToll').fill('3,000円');
+  await printTransportDocs(page);
+  await expect.poll(() => dialogs.join()).toContain('1社ずつ選んで出してください');
+  await page.locator('#transportDocToll').fill('実費精算');
+  await printTransportDocs(page);
+  await expect.poll(() => dialogs.filter(m => /空いたまま/.test(m)).length).toBe(1);
+  // 金額が未入力の受注は「0円」と印字しない（手で書けるように空ける）
+  expect(await page.evaluate(() => buildTransportDocPage('acceptance', '住所なし商事', orders.filter(o => o.customerName === '住所なし商事'), {}))).not.toContain('0円');
+  const gap = dialogs.find(m => /空いたまま/.test(m));
+  expect(gap).toContain('住所なし商事');
+  expect(gap).toContain('R261009-012');
+  expect(gap).not.toContain('住所あり商事');
+  expect(await page.evaluate(() => window.__printWrites.length)).toBe(0);   // キャンセルしたので出ない
+
+  await page.locator('#transportDocsModal').getByRole('button', { name: 'キャンセル' }).click();
+  await page.locator('#tableBody tr[data-order-id="b2"] .order-checkbox').uncheck();
+  await openTransportDocs(page);
+  await expect(page.locator('#transportDocToll')).toHaveValue('');   // 前の相手の金額を引き継がない
+  await page.locator('#transportDocExtras summary').click();
+  await page.locator('#transportDocToll').fill('3,000円');
+  await page.locator('#transportDocFuel').fill('500');
+  await page.locator('#transportDocWork').fill('積込み作業');
+  await page.locator('#transportDocWorkFee').fill('1500');
+  await printTransportDocs(page);
+  await expect.poll(() => page.evaluate(() => window.__printWrites.length)).toBe(1);
+  // 1,000＋3,000＋500＋1,500＝6,000、消費税600、合計6,600
+  for (const d of docsOf(await printedHtml(page))) for (const t of ['積込み作業', '3,000円', '500円', '1,500円', '6,000円', '600円', '6,600円']) expect(d).toContain(t);
+});
+
+test('the request letter reads the carrier and the fee from the memo and never guesses', async ({ page }) => {
+  const customers = [{ name: '㈱委託テスト運送', address: '江別市（テスト）', tel: '000-2222' }, { name: '依頼テスト商事', address: '', tel: '' }];
+  const dialogs = await bootDocs(page, [
+    subOrder('c1', 'R261009-021', '2026-10-05', '依頼テスト商事', '委託テスト運送 35,200円 ローカル 車番1234 15トン', { amountNet: 48000 }),
+    subOrder('c2', 'R261009-022', '2026-10-06', '依頼テスト商事', '委託テスト運送 長沼~白老5往復 2車 1本単価2000円', { amountNet: 48000 }),
+    subOrder('c3', 'R261009-023', '2026-10-07', '依頼テスト商事', '車番1234 9トン\nローカルに出す金額７０００円', { amountNet: 48000 }),
+    localOrder('c4', 'R261009-024', '2026-10-08', '依頼テスト商事', { instructions: '委託テスト運送 9999円' })
+  ], customers);
+  await page.locator('#selectAll').check();
+  const before = await page.evaluate(() => localStorage.getItem('orders'));
+  await openTransportDocs(page);
+  await page.locator('input[name="transportDocType"][value="request"]').check();
+  await expect(page.locator('#transportDocsNote')).toContainText('「利用運送」の 3件');
+  await expect(page.locator('#transportDocPayment')).toHaveValue('');
+  await page.locator('#transportDocNextPaymentBtn').click();
+  await printTransportDocs(page);
+  await expect.poll(() => dialogs.join()).toContain('委託先の会社名を読み取れない受注があります');
+  expect(dialogs.join()).toContain('R261009-023');
+  expect(dialogs.join()).not.toContain('R261009-021');
+  await page.locator('#transportDocSubcontractor').fill('株式会社委託テスト運送');
+  await printTransportDocs(page);
+  await expect.poll(() => page.evaluate(() => window.__printWrites.length)).toBe(1);
+  expect(dialogs.pop()).toContain('金額を特記事項から読み取れない受注：R261009-022');
+  const docs = docsOf(await printedHtml(page));
+  expect(docs).toHaveLength(1);   // 会社名の書き方が違っても、同じ委託先は1枚にまとまる
+  for (const t of ['<h1>運送依頼書</h1>', '貨物自動車運送事業法第24条第2項に基づく書面', '㈱委託テスト運送', '江別市（テスト）', '真荷主：依頼テスト商事', '貴社の請負階層：1次', 'ローカルネットNEXTによる集中精算の結果に基づき精算する。', '35,200円', '7,000円', '未入力 1件', '42,200円', '46,420円']) expect(docs[0]).toContain(t);
+  for (const t of ['48,000円', '2,000円', '9,999円', 'R261009-024']) expect(docs[0]).not.toContain(t);   // 荷主への請求額・単価・自社の受注は載せない
+  expect(await page.evaluate(() => localStorage.getItem('orders'))).toBe(before);
+});
+
+test('the carrier ledger lists only subcontracted orders in the period and flags a missing carrier', async ({ page }) => {
+  const dialogs = await bootDocs(page, [
+    subOrder('d1', 'R261009-031', '2026-10-03', '管理簿テスト商事', '委託テスト運送 900円 車番1234'),
+    subOrder('d2', 'R261009-032', '2026-10-04', '管理簿テスト商事', 'どこかに依頼'),
+    localOrder('d3', 'R261009-033', '2026-10-05', '自社運送商事'),
+    subOrder('d4', 'R261009-034', '2026-10-06', '管理簿テスト商事', '委託テスト運送', { cargo: '高速代' }),
+    subOrder('d5', 'R260920-001', '2026-09-20', '先月委託商事', '委託テスト運送 900円')
+  ], [{ name: '委託テスト運送', address: '', tel: '' }]);
+  const before = await page.evaluate(() => localStorage.getItem('orders'));
+  await openTransportDocs(page);
+  await page.locator('input[name="transportDocType"][value="ledger"]').check();
+  await expect(page.locator('#transportLedgerFrom')).toHaveValue('2026-10-01');
+  await expect(page.locator('#transportLedgerTo')).toHaveValue('2026-10-31');
+  await page.locator('#transportLedgerFrom').fill('2026-11-30');
+  await printTransportDocs(page);
+  await expect.poll(() => dialogs.join()).toContain('期間を正しく入れてください');
+  await page.locator('#transportLedgerFrom').fill('2026-10-01');
+  await printTransportDocs(page);
+  await expect.poll(() => page.evaluate(() => window.__printWrites.length)).toBe(1);
+  const html = await printedHtml(page);
+  for (const t of ['<h1>実運送体制管理簿</h1>', 'A4 landscape', '件数：2件', 'R261009-031', 'R261009-032', '委託テスト運送', '900円', '1次', '<span class="missing">未入力</span>', '特記事項：どこかに依頼', '1年間、営業所に保存']) expect(html).toContain(t);
+  for (const t of ['R261009-033', 'R261009-034', 'R260920-001']) expect(html).not.toContain(t);
+  expect(await page.evaluate(() => localStorage.getItem('orders'))).toBe(before);
+});
+
+test('printing transport documents sends nothing to the cloud, and a just registered order can be printed', async ({ page }) => {
+  const fake = createFakeSupabase({ orders: [cloudOrder(1, 'R261009-001', '2026-10-09', '書面項目商事')] });
+  await freezeDate(page, '2026-10-09T10:00:00+09:00');
+  await useFakeCloud(page, fake);
+  await installPrintCapture(page);
+  page.on('dialog', d => d.accept());
+  await page.goto('/');
+  await expect(page.locator('#cloudStatus')).toContainText('同期完了');
+  const row = page.locator('#tableBody tr[data-order-id]').filter({ hasText: '書面項目商事' });
+  // 選んだあとに id が付け替わっても（登録した直後の受注）、その受注が印刷される
+  await row.locator('.order-checkbox').check();
+  await page.evaluate(() => { const cb = document.querySelector('#tableBody .order-checkbox:checked'); const tmp = generateLocalId(); orderIdAliases.set(tmp, String(orders[0].id)); cb.setAttribute('data-id', tmp); });
+  const writes = () => fake.requests.filter(r => r.method !== 'GET').length;
+  const before = writes();
+  const rows = JSON.stringify(fake.db.orders);
+  await openTransportDocs(page);
+  await printTransportDocs(page);
+  await expect.poll(() => page.evaluate(() => window.__printWrites.length)).toBe(1);
+  expect(await printedHtml(page)).toContain('R261009-001');
+  await page.waitForTimeout(400);
+  expect(writes()).toBe(before);
+  expect(JSON.stringify(fake.db.orders)).toBe(rows);
+  expect(await page.evaluate(() => getCloudQueueLength())).toBe(0);
+});

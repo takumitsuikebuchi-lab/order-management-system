@@ -92,6 +92,7 @@
 
     <button class="btn btn-warning" onclick="printInstructions()">📄 運行指示書（選択分）</button>
     <button class="btn btn-warning" onclick="printPickupSlips()">📋 引取書</button>
+    <button class="btn btn-warning" onclick="openTransportDocsModal()" title="選んだ受注の運送申込書・運送引受書を印刷（PDF保存）。委託先あての運送依頼書と、実運送体制管理簿もここから出せます">📝 申込書・引受書</button>
 
     <button class="btn btn-warning" onclick="exportInvoiceCSV()">💰 請求書CSV（MF用）</button>
     <button class="btn btn-success" onclick="exportCSV()" title="表示中の月（絞り込みは反映されません）の全受注をCSV出力">📊 当月CSV出力</button>
@@ -488,6 +489,79 @@
         </div>
     </div>
 
+
+    <!-- 運送書面の出力（受注データは読むだけで書き換えない） -->
+    <div class="modal" id="transportDocsModal">
+        <div class="modal-content small">
+            <div class="modal-header">
+                <h2>申込書・引受書の出力</h2>
+                <button class="close-button" aria-label="申込書・引受書の画面を閉じる" onclick="closeTransportDocsModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <fieldset class="form-group" style="border: none; padding: 0; margin: 0 0 12px;">
+                    <legend class="form-label">出力する書面</legend>
+                    <label style="display: block; margin: 6px 0; cursor: pointer;"><input type="radio" name="transportDocType" value="shipper" checked onchange="updateTransportDocsForm()"> <strong>荷主との書面</strong>（申込書・引受書）</label>
+                    <div id="transportDocShipperKinds" style="margin: 0 0 8px 24px;">
+                        <label style="display: block; margin: 4px 0; cursor: pointer;"><input type="checkbox" id="transportDocApplication" checked> 運送申込書 … 荷主に日付と担当者を書いて返してもらう</label>
+                        <label style="display: block; margin: 4px 0; cursor: pointer;"><input type="checkbox" id="transportDocAcceptance" checked> 運送引受書 … 当社から荷主に渡す</label>
+                    </div>
+                    <label style="display: block; margin: 6px 0; cursor: pointer;"><input type="radio" name="transportDocType" value="request" onchange="updateTransportDocsForm()"> <strong>運送依頼書</strong>（他社に回すとき、委託先に渡す）</label>
+                    <label style="display: block; margin: 6px 0; cursor: pointer;"><input type="radio" name="transportDocType" value="ledger" onchange="updateTransportDocsForm()"> <strong>実運送体制管理簿</strong>（他社に回した受注の一覧）</label>
+                </fieldset>
+                <div id="transportDocsNote" role="status" style="margin-bottom: 12px; padding: 8px 10px; border-radius: 4px; background: #f3f6fa; font-size: 0.9rem;"></div>
+                <div id="transportDocsDocFields">
+                    <div class="form-group">
+                        <label class="form-label" for="transportDocIssueDate">交付日</label>
+                        <input type="date" class="form-input-full" id="transportDocIssueDate">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="transportDocPayment">運賃・料金の支払方法</label>
+                        <input type="text" class="form-input-full jp-input" id="transportDocPayment" lang="ja" inputmode="text">
+                        <button type="button" class="btn btn-secondary btn-sm" id="transportDocNextPaymentBtn" style="margin-top: 6px;" onclick="setTransportDocNextPayment()">ローカルネットNEXT経由の文言を入れる</button>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="transportDocStaff">当社の担当者名</label>
+                        <input type="text" class="form-input-full jp-input" id="transportDocStaff" lang="ja" inputmode="text">
+                    </div>
+                    <details id="transportDocExtras" style="margin-bottom: 12px;">
+                        <summary style="cursor: pointer; padding: 6px 0;">荷役作業・有料道路・燃料サーチャージがあるとき</summary>
+                        <div class="form-group">
+                            <label class="form-label" for="transportDocWork">荷役・附帯作業の内容</label>
+                            <input type="text" class="form-input-full jp-input" id="transportDocWork" lang="ja" inputmode="text" placeholder="空欄なら「無し」（例：積込み作業、ラップ巻き）">
+                        </div>
+                        <div class="form-group" id="transportDocWorkFeeGroup">
+                            <label class="form-label" for="transportDocWorkFee">荷役・附帯作業の料金（税別）</label>
+                            <input type="text" class="form-input-full jp-input" id="transportDocWorkFee" lang="ja" inputmode="text" placeholder="空欄なら「運賃に含む」">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" for="transportDocToll">有料道路利用料（「高速代」の受注を一緒に選ばないとき）</label>
+                            <input type="text" class="form-input-full jp-input" id="transportDocToll" lang="ja" inputmode="text" placeholder="空欄なら「無し」（例：実費精算）">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" for="transportDocFuel">燃料サーチャージ</label>
+                            <input type="text" class="form-input-full jp-input" id="transportDocFuel" lang="ja" inputmode="text" placeholder="空欄なら「無し」（金額を入れると合計に入ります）">
+                        </div>
+                    </details>
+                </div>
+                <div id="transportDocsLedgerFields" style="display: none;">
+                    <div class="form-group">
+                        <label class="form-label" for="transportLedgerFrom">期間（運送日）</label>
+                        <input type="date" class="form-input-full" id="transportLedgerFrom" aria-label="期間の始め">
+                        <div style="margin: 4px 0;">〜</div>
+                        <input type="date" class="form-input-full" id="transportLedgerTo" aria-label="期間の終わり">
+                    </div>
+                </div>
+                <div class="form-group" id="transportDocSubGroup" style="display: none;">
+                    <label class="form-label" for="transportDocSubcontractor">委託先（特記事項に会社名が無い受注の分）</label>
+                    <input type="text" class="form-input-full jp-input" id="transportDocSubcontractor" lang="ja" inputmode="text" autocomplete="off">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeTransportDocsModal()">キャンセル</button>
+                <button class="btn btn-primary" onclick="generateTransportDocs()">印刷画面を開く</button>
+            </div>
+        </div>
+    </div>
 
     <!-- 純関数ユーティリティ（DOM・状態に依存しない共通関数）。メインスクリプトより前に読み込む -->
     <script src="utils.js?v=20270101a"></script>
@@ -5709,6 +5783,570 @@ updateStatsFromView();
             }
         }
 
+        // ====== 運送書面（運送申込書・運送引受書・運送依頼書・実運送体制管理簿） 2027-01-01 追加 ======
+        // 改正貨物自動車運送事業法の書面交付（第12条第1項＝荷主と当社の間でお互いに／第24条第2項＝当社から委託先へ）と実運送体制管理簿。
+        // 書式は国交省の参考様式「運送申込書／運送引受書」に合わせる。
+        // どれも受注を「読んで印刷するだけ」。受注データ（発行済みの印を含む）は一切書き換えない。
+        const TRANSPORT_DOC_PREFS_KEY = 'transportDocPrefs';
+        const TRANSPORT_DOC_NEXT_PAYMENT = 'ローカルネットNEXTによる集中精算の結果に基づき精算する。';
+        const TRANSPORT_DOC_DEFAULT_PAYMENT = {
+            shipper: '月末締め・請求書記載の期日までに銀行振込',
+            request: ''
+        };
+        const TRANSPORT_DOC_TITLES = { application: '運送申込書', acceptance: '運送引受書', request: '運送依頼書' };
+        let transportDocOrders = [];
+        let transportDocLastType = 'shipper';
+        let transportDocPaymentDraft = {};
+
+        function isHighwayOrder(o) {
+            return /高速|有料道路/.test(String((o && o.cargo) || ''));
+        }
+
+        // 他社に回した受注か
+        function isSubcontractedOrder(o) {
+            return !!o && (o.driver === '利用運送' || o.vehicle === '利用運送');
+        }
+
+        // 他社に回した受注の委託先と委託料を、特記事項（例「〇〇運送 35200円 ローカル 車番1234 15トン」）から読む。
+        // 1通りに決まらないものは読まない（金額は null＝「未入力」と印字）。推測した金額を書面に載せない
+        function readSubcontract(o) {
+            const text = String((o && o.instructions) || '').normalize('NFKC');
+            const yen = text.match(/(?:\d{1,3}(?:,\d{3})+|\d+)\s*円/g) || [];
+            // 「1本単価2000円」「5往復」「9万」などは、書いてある金額が1件分の委託料とは限らない
+            const fee = yen.length === 1 && !/単価|往復|万|[x×*]\s*\d/i.test(text) ? Number(yen[0].replace(/[^\d]/g, '')) : null;
+            const lines = text.split('\n').map(normalizePartyName);
+            let party = null;
+            (Array.isArray(customerMaster) ? customerMaster : []).forEach(c => {
+                const key = normalizePartyName(c && c.name);
+                if (key.length < 2 || !lines.some(l => l.startsWith(key))) return;
+                if (!party || key.length > party.key.length) party = { key, name: c.name };
+            });
+            return { name: party ? party.name : '', fee };
+        }
+
+        function loadTransportDocPrefs() {
+            try {
+                const raw = localStorage.getItem(TRANSPORT_DOC_PREFS_KEY);
+                const p = raw ? JSON.parse(raw) : null;
+                return (p && typeof p === 'object') ? p : {};
+            } catch (_) { return {}; }
+        }
+
+        function saveTransportDocPrefs(p) {
+            try { localStorage.setItem(TRANSPORT_DOC_PREFS_KEY, JSON.stringify(p || {})); } catch (_) {}
+        }
+
+        function getTransportDocType() {
+            const checked = document.querySelector('input[name="transportDocType"]:checked');
+            return checked ? checked.value : 'shipper';
+        }
+
+        function getCheckedOrders() {
+            const ids = new Set();
+            document.querySelectorAll('#tableBody .order-checkbox:checked').forEach(cb => {
+                const id = cb.getAttribute('data-id');
+                if (id) ids.add(resolveOrderId(id));
+            });
+            return orders.filter(o => ids.has(String(o.id)));
+        }
+
+        function openTransportDocsModal() {
+            transportDocOrders = getCheckedOrders();
+            transportDocPaymentDraft = {};
+            const prefs = loadTransportDocPrefs();
+            ['transportDocFuel', 'transportDocToll', 'transportDocWork', 'transportDocWorkFee'].forEach(id => { document.getElementById(id).value = ''; });
+            document.getElementById('transportDocExtras').open = false;
+            document.getElementById('transportDocApplication').checked = true;
+            document.getElementById('transportDocAcceptance').checked = true;
+            document.getElementById('transportDocIssueDate').value = toYmdLocal(new Date());
+            document.getElementById('transportDocStaff').value = prefs.staff || '';
+            document.getElementById('transportDocSubcontractor').value = prefs.subcontractor || '';
+            const y = currentMonth.getFullYear();
+            const m = currentMonth.getMonth();
+            document.getElementById('transportLedgerFrom').value = toYmdLocal(new Date(y, m, 1));
+            document.getElementById('transportLedgerTo').value = toYmdLocal(new Date(y, m + 1, 0));
+            document.querySelectorAll('input[name="transportDocType"]').forEach(r => { r.checked = (r.value === 'shipper'); });
+            transportDocLastType = 'shipper';
+            document.getElementById('transportDocPayment').value = transportDocDefaultPayment('shipper', prefs);
+            updateTransportDocsForm();
+            document.getElementById('transportDocsModal').style.display = 'block';
+        }
+
+        function closeTransportDocsModal() {
+            document.getElementById('transportDocsModal').style.display = 'none';
+        }
+
+        function transportDocDefaultPayment(type, prefs) {
+            const p = prefs || loadTransportDocPrefs();
+            const saved = p.payment && typeof p.payment === 'object' ? p.payment[type] : undefined;
+            if (typeof saved === 'string') return saved;
+            return TRANSPORT_DOC_DEFAULT_PAYMENT[type] || '';
+        }
+
+        function updateTransportDocsForm() {
+            const type = getTransportDocType();
+            const paymentEl = document.getElementById('transportDocPayment');
+            // 書面の種類を切り替えたら、支払方法はその種類の値に入れ替える（入力途中の値は種類ごとに覚えておく）
+            if (type !== transportDocLastType) {
+                transportDocPaymentDraft[transportDocLastType] = paymentEl.value;
+                paymentEl.value = (type in transportDocPaymentDraft) ? transportDocPaymentDraft[type] : transportDocDefaultPayment(type);
+                transportDocLastType = type;
+            }
+            const show = (id, on) => { document.getElementById(id).style.display = on ? '' : 'none'; };
+            show('transportDocShipperKinds', type === 'shipper');
+            show('transportDocsDocFields', type !== 'ledger');
+            show('transportDocsLedgerFields', type === 'ledger');
+            show('transportDocSubGroup', type !== 'shipper');
+            show('transportDocNextPaymentBtn', type === 'request');
+            show('transportDocWorkFeeGroup', type === 'shipper');
+            const note = document.getElementById('transportDocsNote');
+            const n = transportDocOrders.length;
+            const pickFirst = '受注が選ばれていません。キャンセルして、一覧の左端のチェックで受注を選んでから押してください。';
+            if (type === 'ledger') {
+                note.textContent = '期間内の受注のうち、ドライバーか車両が「利用運送」のものを載せます（高速代の行は除く）。受注の選択は不要です。';
+            } else if (!n) {
+                note.textContent = pickFirst;
+            } else if (type === 'request') {
+                const subs = transportDocOrders.filter(o => isSubcontractedOrder(o) && !isHighwayOrder(o)).length;
+                note.textContent = subs
+                    ? `選択中の ${n}件のうち、「利用運送」の ${subs}件を委託先ごとに1枚にまとめます。委託先と金額は特記事項から読み取ります。`
+                    : '選択中の受注に「利用運送」のものがありません。';
+            } else {
+                note.textContent = `選択中の受注 ${n}件を、荷主（顧客名）ごとに1枚にまとめます。「高速代」の受注は有料道路利用料の欄に入ります。`;
+            }
+        }
+
+        function setTransportDocNextPayment() {
+            document.getElementById('transportDocPayment').value = TRANSPORT_DOC_NEXT_PAYMENT;
+        }
+
+        function optionalAmount(v) {
+            if (v === null || v === undefined || v === '') return null;
+            const n = Number(v);
+            return Number.isFinite(n) ? n : null;
+        }
+
+        function parseAmountText(s) {
+            const t = String(s == null ? '' : s).replace(/[,，\s　円¥￥]/g, '');
+            if (!/^\d+(\.\d+)?$/.test(t)) return null;
+            return Number(t);
+        }
+
+        // 顧客マスタから取引先（荷主・委託先）の住所・電話を名前で引く。㈱・株式会社などの違いと空白は無視する
+        function normalizePartyName(s) {
+            return String(s || '').normalize('NFKC')
+                .replace(/\s/g, '')
+                .replace(/株式会社|有限会社|合同会社|\(株\)|\(有\)/g, '');
+        }
+
+        function findPartyInMaster(name) {
+            const list = Array.isArray(customerMaster) ? customerMaster : [];
+            const exact = list.find(c => c && c.name === name);
+            if (exact) return exact;
+            const key = normalizePartyName(name);
+            if (!key) return null;
+            return list.find(c => c && normalizePartyName(c.name) === key) || null;
+        }
+
+        function formatYen(n) {
+            return Number(n || 0).toLocaleString('ja-JP') + '円';
+        }
+
+        function formatReiwaDate(ymd) {
+            const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(ymd || ''));
+            if (!m) return '';
+            const y = Number(m[1]);
+            const label = y >= 2019 ? `令和${y - 2018}年` : `${y}年`;
+            return `${label}${Number(m[2])}月${Number(m[3])}日`;
+        }
+
+        function formatSlashDate(ymd) {
+            const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(ymd || ''));
+            return m ? `${m[1]}/${m[2]}/${m[3]}` : String(ymd || '');
+        }
+
+        function sortOrdersByDate(list) {
+            return list.slice().sort((a, b) => {
+                const da = a.date || '', db = b.date || '';
+                if (da !== db) return da < db ? -1 : 1;
+                return String(a.orderNo || '') < String(b.orderNo || '') ? -1 : 1;
+            });
+        }
+
+        function groupOrdersBy(list, keyOf) {
+            const map = {};
+            const keys = [];
+            list.forEach(o => {
+                const k = keyOf(o);
+                if (!(k in map)) { map[k] = []; keys.push(k); }
+                map[k].push(o);
+            });
+            return keys.map(k => ({ key: k, orders: map[k] }));
+        }
+
+        function quantityLabel(o) {
+            const q = (o.quantity === 0 || o.quantity) ? String(o.quantity) : '';
+            const parts = [];
+            if (q && q !== '0') parts.push(q + (o.unit || ''));
+            if (o.packaging) parts.push(o.packaging);
+            return parts.join(' ／ ');
+        }
+
+        function placeLabel(name, address) {
+            const n = escHtml(name || '');
+            const a = address ? `<div class="sub">${escHtml(address)}</div>` : '';
+            return n + a;
+        }
+
+        function partyRowsHtml(label, party, extra) {
+            const p = party || {};
+            return `
+                <tr>
+                    <th rowspan="2" class="party-label">${escHtml(label)}</th>
+                    <th class="k">社名又は氏名</th><td class="party-name">${escHtml(p.name || '')}</td>
+                    <th class="k">電話・FAX</th><td>${escHtml(p.tel || '')}</td>
+                </tr>
+                <tr>
+                    <th class="k">住所</th><td>${escHtml(p.address || '')}</td>
+                    <th class="k">担当者</th><td>${escHtml((extra && extra.staff) || '')}</td>
+                </tr>`;
+        }
+
+        const TRANSPORT_DOC_STYLE = `
+            @page { size: A4; margin: 10mm 12mm; }
+            * { box-sizing: border-box; }
+            body { font-family: "Yu Gothic", "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif; font-size: 9pt; color: #000; margin: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            .doc { page-break-after: always; }
+            .doc:last-child { page-break-after: auto; }
+            h1 { font-size: 15pt; text-align: center; margin: 0 0 2px; letter-spacing: 0.2em; }
+            .basis { text-align: center; font-size: 8pt; margin-bottom: 6px; }
+            .issue { text-align: right; margin-bottom: 4px; }
+            h2 { font-size: 10pt; margin: 8px 0 3px; border-left: 4px solid #333; padding-left: 6px; }
+            table { width: 100%; border-collapse: collapse; }
+            th, td { border: 1px solid #555; padding: 3px 5px; vertical-align: middle; }
+            th { background: #eef1f5; font-weight: normal; white-space: nowrap; }
+            th.party-label { width: 20mm; text-align: center; }
+            th.k { width: 22mm; }
+            td.party-name { font-weight: bold; }
+            td.num { text-align: right; white-space: nowrap; }
+            td.center { text-align: center; white-space: nowrap; }
+            .sub { font-size: 7.5pt; color: #333; }
+            .lines td { font-size: 8.5pt; }
+            thead { display: table-header-group; }
+            tr, .notice, .closing { page-break-inside: avoid; }
+            .fees { table-layout: fixed; }
+            .fees th.k { width: 30mm; }
+            .notice { border: 1.5px solid #333; padding: 5px 7px; margin-top: 6px; }
+            .closing { margin-top: 10px; }
+            .closing .sign { margin-top: 4px; padding-left: 4em; }
+            .write-in { display: inline-block; width: 50mm; border-bottom: 1px solid #333; }
+            .missing { color: #c00; font-weight: bold; }
+            .print-tip { background: #FFF4CC; border: 1px solid #FFC107; padding: 10px 14px; margin: 0 0 10px; font-size: 11pt; color: #5D4037; border-radius: 4px; }
+            @media print { .print-tip { display: none; } }`;
+
+        // 運送申込書（荷主に書いてもらう）・運送引受書（荷主あて）・運送依頼書（委託先あて）の1枚分
+        function buildTransportDocPage(kind, groupName, groupOrders, opts) {
+            const isRequest = kind === 'request';
+            const isApplication = kind === 'application';
+            const mains = sortOrdersByDate(groupOrders.filter(o => !isHighwayOrder(o)));
+            const tolls = groupOrders.filter(o => isHighwayOrder(o));
+            const priceOf = o => isRequest ? readSubcontract(o).fee : (Number(o.amountNet) || null);   // 0円は「まだ決まっていない」として空欄にする
+
+            const self = {
+                name: companyInfo.name,
+                address: companyInfo.address,
+                tel: companyInfo.tel ? `${companyInfo.tel}（TEL・FAX）` : ''
+            };
+            const masterParty = findPartyInMaster(groupName);
+            const other = {
+                name: masterParty ? masterParty.name : groupName,
+                address: masterParty ? (masterParty.address || '') : '',
+                tel: masterParty ? (masterParty.tel || '') : ''
+            };
+            const applicant = isRequest ? self : other;     // 申込者
+            const carrier = isRequest ? other : self;       // 運送を引き受ける者
+
+            // Ⅱ 運送の役務
+            let lineRows = '';
+            let fare = 0;
+            let fareMissing = 0;
+            mains.forEach(o => {
+                const price = optionalAmount(priceOf(o));
+                if (price == null) fareMissing++;
+                else fare += price;
+                lineRows += `<tr>
+                    <td class="center">${escHtml(formatSlashDate(o.date))}<div class="sub">${escHtml(o.orderNo || '')}</div></td>
+                    <td>${placeLabel(o.pickupLocation, o.pickupAddress)}</td>
+                    <td>${placeLabel(o.deliveryLocation, o.deliveryAddress)}</td>
+                    <td>${escHtml(o.cargo || '')}</td>
+                    <td>${escHtml(quantityLabel(o))}</td>
+                    <td class="num">${price != null ? escHtml(formatYen(price)) : isRequest ? '<span class="missing">未入力</span>' : '　　　　円'}</td>
+                </tr>`;
+            });
+            if (!lineRows) lineRows = '<tr><td colspan="6" class="center">（運送の明細なし）</td></tr>';
+
+            // Ⅲ 荷役作業・附帯業務
+            const workText = String(opts.work || '').trim();
+
+            // Ⅳ 運賃及び料金
+            let taxable = fare;
+            let tollCell;
+            if (tolls.length) {
+                const tollSum = tolls.reduce((sum, o) => sum + (optionalAmount(priceOf(o)) || 0), 0);
+                taxable += tollSum;
+                tollCell = escHtml(formatYen(tollSum));
+            } else {
+                const t = String(opts.toll || '').trim();
+                const tNum = parseAmountText(t);
+                if (tNum != null) { taxable += tNum; tollCell = escHtml(formatYen(tNum)); }
+                else tollCell = escHtml(t || '無し');
+            }
+            const fuelText = String(opts.fuel || '').trim();
+            const fuelNum = parseAmountText(fuelText);
+            let fuelCell;
+            if (fuelNum != null) { taxable += fuelNum; fuelCell = escHtml(formatYen(fuelNum)); }
+            else fuelCell = escHtml(fuelText || '無し');
+            let workFeeCell;
+            if (isRequest) {
+                workFeeCell = workText ? '委託料に含む' : '無し';
+            } else {
+                const feeText = String(opts.workFee || '').trim();
+                const feeNum = parseAmountText(feeText);
+                if (feeNum != null) { taxable += feeNum; workFeeCell = escHtml(formatYen(feeNum)); }
+                else workFeeCell = escHtml(feeText || (workText ? '運賃に含む' : '無し'));
+            }
+            const tax = calcInvoiceTax(taxable);
+            const total = taxable + tax;
+            // 運賃が1件も入っていないときは、合計も空欄にして手で書けるようにする
+            const sumCell = n => (fareMissing && !fare && !isRequest) ? '　　　　円' : escHtml(formatYen(n));
+
+            // Ⅴ その他（車両番号・運転者名）
+            let vehicleText = '';
+            let driverText = '';
+            if (!isRequest) {
+                const uniq = arr => arr.filter((v, i) => v && arr.indexOf(v) === i);
+                const subLabel = o => '委託（' + (readSubcontract(o).name || '他社') + '）';
+                vehicleText = uniq(mains.map(o => o.vehicle === '利用運送' ? subLabel(o) : (o.vehicle || ''))).join('、');
+                driverText = uniq(mains.map(o => o.driver === '利用運送' ? subLabel(o) : (o.driver || ''))).join('、');
+            }
+
+            const title = TRANSPORT_DOC_TITLES[kind];
+            const basis = isRequest
+                ? '（運送申込書）貨物自動車運送事業法第24条第2項に基づく書面'
+                : '貨物自動車運送事業法第12条第1項に基づく書面';
+            const fareLabel = isRequest ? '委託料（運賃）' : '運賃';
+
+            let notice = '';
+            if (isRequest) {
+                const shippers = mains.map(o => o.customerName || '').filter((v, i, a) => v && a.indexOf(v) === i);
+                notice = `
+                <div class="notice">
+                    <strong>元請事業者からの通知（実運送体制管理簿）</strong><br>
+                    元請事業者：${escHtml(companyInfo.name)}（TEL ${escHtml(companyInfo.tel || '')}）　／　真荷主：${escHtml(shippers.join('、') || '—')}　／　貴社の請負階層：1次（元請 当社 → 1次 貴社）<br>
+                    本運送は実運送体制管理簿の作成対象です。貴社からさらに他の事業者へ委託する場合は、実際に運送する事業者の名称・貨物の内容と区間・請負階層を当社へお知らせください。
+                </div>`;
+            }
+
+            return `
+            <div class="doc">
+                <h1>${title}</h1>
+                <div class="basis">${basis}</div>
+                <div class="issue">${isApplication ? '申込日：令和　　　年　　　月　　　日' : '交付日：' + escHtml(formatReiwaDate(opts.issueDate))}</div>
+
+                <h2>Ⅰ 運送契約の当事者等</h2>
+                <table>
+                    ${partyRowsHtml(isRequest ? '申込者（委託元）' : '申込者（荷主）', applicant, isRequest ? { staff: opts.staff } : null)}
+                    ${partyRowsHtml('運送を引き受ける者', carrier, isRequest ? null : { staff: opts.staff })}
+                </table>
+
+                <h2>Ⅱ 運送の役務</h2>
+                <table class="lines">
+                    <thead><tr><th>運送日</th><th>集荷先／発送地</th><th>配送先／到着地</th><th>品名</th><th>数量・荷姿</th><th>${fareLabel}（税別）</th></tr></thead>
+                    <tbody>${lineRows}</tbody>
+                </table>
+
+                <h2>Ⅲ 荷役作業・附帯業務等</h2>
+                <table>
+                    <tr><th class="k">内容</th><td>${escHtml(workText || '無し')}</td></tr>
+                </table>
+
+                <h2>Ⅳ 運賃及び料金（税別）</h2>
+                <table class="fees">
+                    <tr><th class="k">${fareLabel}</th><td class="num">${sumCell(fare)}${!fareMissing ? '' : isRequest ? `<div class="sub missing">未入力 ${fareMissing}件</div>` : fare ? `<div class="sub">（金額が空欄の ${fareMissing}件を除く）</div>` : ''}</td>
+                        <th class="k">燃料サーチャージ</th><td class="num">${fuelCell}</td></tr>
+                    <tr><th class="k">有料道路利用料</th><td class="num">${tollCell}</td>
+                        <th class="k">荷役・附帯業務料</th><td class="num">${workFeeCell}</td></tr>
+                    <tr><th class="k">小計（税別）</th><td class="num">${sumCell(taxable)}</td>
+                        <th class="k">消費税（10%）</th><td class="num">${sumCell(tax)}</td></tr>
+                    <tr><th class="k">合計（税込）</th><td class="num"><strong>${sumCell(total)}</strong></td>
+                        <th class="k">支払方法</th><td>${escHtml(String(opts.payment || '').trim() || '別途協議')}</td></tr>
+                </table>
+
+                ${isApplication ? '' : `<h2>Ⅴ その他</h2>
+                <table>
+                    <tr><th class="k">車両番号</th><td>${escHtml(vehicleText)}</td><th class="k">運転者名</th><td>${escHtml(driverText)}</td></tr>
+                </table>`}
+                ${notice}
+
+                <div class="closing">
+                    上記のとおり運送を${kind === 'acceptance' ? '引き受けます' : '申し込みます'}。
+                    <div class="sign">${isApplication
+                        ? `申込者（荷主）　${escHtml(other.name)}　　ご担当者：<span class="write-in"></span>`
+                        : `${escHtml(formatReiwaDate(opts.issueDate))}　${isRequest ? '申込者（委託元）' : '運送引受者（貨物自動車運送事業者）'}　${escHtml(companyInfo.name)}`}</div>
+                </div>
+            </div>`;
+        }
+        function openTransportDocWindow(title, bodyHtml, extraStyle) {
+            const html = `<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'">
+<title>${escHtml(title)}</title>
+<style>${TRANSPORT_DOC_STYLE}${extraStyle || ''}</style>
+</head>
+<body>
+<div class="print-tip">💡 印刷ダイアログで送信先を「PDFに保存」にすると、写し（1年保存）として残せます。ファイル名は「${escHtml(title)}.pdf」です。</div>
+${bodyHtml}
+</body>
+</html>`;
+            const w = window.open('', '_blank');
+            if (!w) {
+                showToast('ポップアップがブロックされました。アドレスバー付近の「ポップアップを許可」をクリックしてください。', 'error');
+                return false;
+            }
+            w.document.write(html);
+            w.document.close();
+            setTimeout(() => { try { w.print(); } catch (_) {} }, PRINT_DELAY_MS);
+            return true;
+        }
+
+        function generateTransportDocs() {
+            const type = getTransportDocType();
+            const textOf = id => document.getElementById(id).value.trim();
+            const defaultSub = textOf('transportDocSubcontractor');
+            const prefs = loadTransportDocPrefs();
+            if (type !== 'shipper') prefs.subcontractor = defaultSub;
+            if (type === 'ledger') {
+                saveTransportDocPrefs(prefs);
+                printTransportLedger(document.getElementById('transportLedgerFrom').value, document.getElementById('transportLedgerTo').value, defaultSub);
+                return;
+            }
+            if (!transportDocOrders.length) {
+                alert('印刷する受注を選んでください（一覧の左端のチェック）。');
+                return;
+            }
+            const opts = {
+                issueDate: document.getElementById('transportDocIssueDate').value || toYmdLocal(new Date()),
+                payment: textOf('transportDocPayment'),
+                fuel: textOf('transportDocFuel'),
+                toll: textOf('transportDocToll'),
+                work: textOf('transportDocWork'),
+                workFee: type === 'shipper' ? textOf('transportDocWorkFee') : '',
+                staff: textOf('transportDocStaff')
+            };
+            let kinds, groups;
+            if (type === 'request') {
+                kinds = ['request'];
+                const targets = transportDocOrders.filter(o => isSubcontractedOrder(o) && !isHighwayOrder(o));
+                if (!targets.length) {
+                    alert('選んだ受注に、他社に回したもの（ドライバーか車両が「利用運送」）がありません。');
+                    return;
+                }
+                const nameOf = o => readSubcontract(o).name || defaultSub;
+                const missing = targets.filter(o => !nameOf(o));
+                if (missing.length) {
+                    alert('特記事項から委託先の会社名を読み取れない受注があります。「委託先」の欄に会社名を入れてください。\n\n受注番号：' + missing.map(o => o.orderNo).join('、'));
+                    return;
+                }
+                groups = groupOrdersBy(targets, o => { const p = findPartyInMaster(nameOf(o)); return p ? p.name : nameOf(o); });
+            } else {
+                kinds = ['application', 'acceptance'].filter(k => document.getElementById(k === 'application' ? 'transportDocApplication' : 'transportDocAcceptance').checked);
+                if (!kinds.length) {
+                    alert('運送申込書か運送引受書のどちらかにチェックを入れてください。');
+                    return;
+                }
+                groups = groupOrdersBy(transportDocOrders, o => String(o.customerName || '').trim() || '（顧客名なし）');
+            }
+            // 手で入れた作業・金額は全部の紙に載るので、相手が2社以上のときは止める
+            const perSheet = [['荷役・附帯作業', opts.work || opts.workFee], ['有料道路利用料', parseAmountText(opts.toll) != null], ['燃料サーチャージ', parseAmountText(opts.fuel) != null]].filter(x => x[1]).map(x => x[0]);
+            if (groups.length > 1 && perSheet.length) {
+                alert(`選んだ受注の相手が${groups.length}社あります。${perSheet.join('・')}は全部の紙に同じ内容で載ってしまうので、1社ずつ選んで出してください。`);
+                return;
+            }
+            // 書面に必要な項目が空いていれば、出す前に知らせる
+            const gaps = [];
+            const noAddress = groups.map(g => g.key).filter(name => { const p = findPartyInMaster(name); return !p || !p.address; });
+            if (noAddress.length) gaps.push('・住所が顧客マスタに無い相手：' + noAddress.join('、'));
+            const noPrice = [].concat(...groups.map(g => g.orders)).filter(o => !isHighwayOrder(o) && !(type === 'request' ? readSubcontract(o).fee : Number(o.amountNet)));
+            if (noPrice.length) gaps.push(`・${type === 'request' ? '金額を特記事項から読み取れない' : '金額が0円の'}受注：` + noPrice.map(o => o.orderNo).join('、'));
+            if (gaps.length && !confirm('次のところが空いたまま印刷されます。\n\n' + gaps.join('\n') + '\n\nこのまま印刷画面を開きますか？')) return;
+
+            const body = groups.map(g => kinds.map(k => buildTransportDocPage(k, g.key, g.orders, opts)).join('')).join('');
+            const label = kinds.length > 1 ? '運送申込書・引受書' : TRANSPORT_DOC_TITLES[kinds[0]];
+            const who = groups.length === 1 ? groups[0].key : `${groups[0].key}ほか${groups.length - 1}件`;
+            const title = `${label}_${who}_${opts.issueDate.replace(/-/g, '')}`.replace(/[\\/:*?"<>|]/g, '');
+
+            // 次回の既定値として覚える（この端末だけ）
+            prefs.staff = opts.staff;
+            prefs.payment = (prefs.payment && typeof prefs.payment === 'object') ? prefs.payment : {};
+            prefs.payment[type] = opts.payment;
+            saveTransportDocPrefs(prefs);
+
+            if (openTransportDocWindow(title, body)) closeTransportDocsModal();
+        }
+
+        // 実運送体制管理簿（期間内に他社へ回した受注の一覧・A4横）
+        function printTransportLedger(from, to, defaultSubcontractor) {
+            if (!from || !to || from > to) {
+                alert('期間を正しく入れてください（始めの日 ≦ 終わりの日）。');
+                return;
+            }
+            const rows = sortOrdersByDate(orders.filter(o => o && o.date && o.date >= from && o.date <= to && !isHighwayOrder(o) && isSubcontractedOrder(o)));
+            if (!rows.length) {
+                alert('この期間に他社へ回した受注はありません。');
+                return;
+            }
+            let missing = 0;
+            let tbody = '';
+            rows.forEach((o, i) => {
+                const read = readSubcontract(o);
+                const sub = read.name || defaultSubcontractor;
+                if (!sub) missing++;
+                const fee = read.fee;
+                const memo = String(o.instructions || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+                tbody += `<tr>
+                    <td class="center">${i + 1}</td>
+                    <td class="center">${escHtml(formatSlashDate(o.date))}</td>
+                    <td class="center">${escHtml(o.orderNo || '')}</td>
+                    <td>${escHtml(o.customerName || '')}</td>
+                    <td>${escHtml(o.cargo || '')}<div class="sub">${escHtml(quantityLabel(o))}</div></td>
+                    <td>${escHtml(o.pickupLocation || '')} → ${escHtml(o.deliveryLocation || '')}</td>
+                    <td>${sub ? escHtml(sub) : '<span class="missing">未入力</span>'}</td>
+                    <td class="center">${sub ? '1次' : '—'}</td>
+                    <td class="num">${fee == null ? '' : escHtml(formatYen(fee))}</td>
+                    <td class="sub">${memo ? '特記事項：' + escHtml(memo) : ''}</td>
+                </tr>`;
+            });
+            const body = `
+            <div class="doc">
+                <h1>実運送体制管理簿</h1>
+                <div class="basis">元請事業者：${escHtml(companyInfo.name)}（${escHtml(companyInfo.address || '')}　TEL ${escHtml(companyInfo.tel || '')}）</div>
+                <div class="issue">期間：${escHtml(formatReiwaDate(from))} 〜 ${escHtml(formatReiwaDate(to))}　／　件数：${rows.length}件${missing ? `（うち実運送事業者が未入力 <span class="missing">${missing}件</span>）` : ''}　／　作成日：${escHtml(formatReiwaDate(toYmdLocal(new Date())))}</div>
+                <table class="lines">
+                    <thead><tr><th>No.</th><th>運送日</th><th>受注番号</th><th>真荷主</th><th>貨物の内容</th><th>区間（集荷先 → 配送先）</th><th>実運送事業者</th><th>請負階層</th><th>委託料（税別）</th><th>備考</th></tr></thead>
+                    <tbody>${tbody}</tbody>
+                </table>
+                <div class="sub" style="margin-top: 6px;">
+                    ※ 真荷主から引き受けた運送のうち、他の事業者に委託したもの（受注管理でドライバーか車両が「利用運送」のもの）を載せています。1.5トン未満の運送も含みます。<br>
+                    ※ 請負階層は、元請（当社）から直接委託した事業者を「1次」としています。委託先がさらに他社へ委託した場合は、通知を受けた内容を追記してください。<br>
+                    ※ 運送が完了した日から1年間、営業所に保存してください。
+                </div>
+            </div>`;
+            const title = `実運送体制管理簿_${from.replace(/-/g, '')}-${to.replace(/-/g, '')}`;
+            if (openTransportDocWindow(title, body, '@page { size: A4 landscape; margin: 8mm 8mm; } thead { display: table-header-group; } tr { page-break-inside: avoid; }')) closeTransportDocsModal();
+        }
+
         function createBlankPickupSlipOrder() {
             return {
                 date: '',
@@ -6656,6 +7294,8 @@ async function exportInvoiceCSV() {
                 if (okToDiscard(typed)) closeCustomerAddModal();
             } else if (isOpen('instructionSettingsModal')) {
                 closeInstructionSettingsModal();
+            } else if (isOpen('transportDocsModal')) {
+                closeTransportDocsModal();
             } else if (isOpen('cloudSettingsModal')) {
                 closeCloudSettings();
             } else if (isOpen('simpleMasterModal')) {
