@@ -6171,7 +6171,7 @@ updateStatsFromView();
                 tel: masterParty ? (masterParty.tel || '') : ''
             };
             // 日付は受注を登録した日（ローカルネットNEXTの申込日と同じ。2027-01-02 ユーザー決定）。
-            // 渡した日とは限らないので「交付日」とは書かず、実際に作った日を紙の下に載せる
+            // 渡した日とは限らないので「交付日」とは書かず、紙の下に「受注を登録した日です」と添える
             const dateName = kind === 'acceptance' ? '引受日' : '申込日';
             const dates = opts.issueDate ? [opts.issueDate]
                 : (mains.length ? mains : groupOrders).map(orderRegisteredYmd).filter((v, i, a) => a.indexOf(v) === i);
@@ -6321,7 +6321,7 @@ updateStatsFromView();
                         ? `申込者　${escHtml(other.name)}　　ご担当者：<span class="write-in"></span>`
                         : `${datePerRow ? '' : escHtml(docDate) + '　'}${isRequest ? '申込者' : '運送引受者（貨物自動車運送事業者）'}　${escHtml(companyInfo.name)}`}</div>
                 </div>
-                <div class="legend"><i></i> の欄と${dateName}は、法律で記載が必要な項目です。${opts.issueDate ? '' : dateName + 'は受注を登録した日です。'}この書面の作成日：${escHtml(formatReiwaDate(toYmdLocal(new Date())))}</div>
+                <div class="legend"><i></i> の欄と${dateName}は、法律で記載が必要な項目です。${opts.issueDate ? '' : dateName + 'は受注を登録した日です。'}</div>
             </div>`;
         }
 

@@ -2681,7 +2681,8 @@ test('application and acceptance letters follow the national form, and no order 
     const required = [...d.matchAll(/<th[^>]*class="[^"]*\breq\b[^"]*"[^>]*>(.*?)<\/th>/g)].map(m => m[1].replace(/<br>/g, ''));
     for (const t of ['申込者', '運送を引き受ける者', '社名又は氏名', '住所', '集貨先／発送地', '配達先／到着地', '積込み作業の委託', '取卸し作業の委託', '附帯業務の内容', '運賃', '燃料サーチャージ', '有料道路利用料', '積込料', '取卸料', '附帯業務料', '運賃及び料金の支払方法']) expect(required).toContain(t);
     expect(d).toMatch(/(申込日|引受日)：(令和8年10月9日|Ⅱの登録日のとおり)</);
-    expect(d).toContain('日は受注を登録した日です。この書面の作成日：令和8年10月9日');
+    expect(d).toContain('日は受注を登録した日です。</div>');
+    expect(d).not.toContain('作成日');
     expect(d).not.toContain('交付日');
     expect(d).toContain('有　・　<span class="on">無</span>');
   }
@@ -2714,7 +2715,7 @@ test('application and acceptance letters follow the national form, and no order 
   await printTransportDocs(page);
   await expect.poll(() => page.evaluate(() => window.__printWrites.length)).toBe(3);
   const dated = await printedHtml(page, 2);
-  for (const t of ['申込日：令和8年10月12日', '引受日：令和8年10月12日', 'この書面の作成日：令和8年10月9日']) expect(dated).toContain(t);
+  for (const t of ['申込日：令和8年10月12日', '引受日：令和8年10月12日']) expect(dated).toContain(t);
   expect(dated).not.toContain('受注を登録した日です');
   await openTransportDocs(page);
   await expect(page.locator('input[name="transportDocLoad"][value="有"]')).toBeChecked();
