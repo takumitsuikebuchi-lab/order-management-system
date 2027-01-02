@@ -2736,6 +2736,8 @@ test('transport documents are not printed until every legally required item is f
   const last = () => dialogs[dialogs.length - 1] || '';
   await openTransportDocs(page);
   await expect(page.locator('#transportDocsNote')).toContainText('受注が選ばれていません');
+  await expect(page.locator('#transportDocsNote')).toHaveClass(/is-warn/);   // 黄色で知らせ、使えない入力欄は隠す
+  await expect(page.locator('#transportDocPayment')).toBeHidden();
   await printTransportDocs(page);
   await expect.poll(last).toContain('印刷する受注を選んでください');
   await page.keyboard.press('Escape');
@@ -2743,6 +2745,8 @@ test('transport documents are not printed until every legally required item is f
 
   await page.locator('#selectAll').check();
   await openTransportDocs(page);
+  await expect(page.locator('#transportDocsNote')).not.toHaveClass(/is-warn/);
+  await expect(page.locator('#transportDocsNote')).toContainText('選んだ受注 3件（住所あり商事、住所なし商事 ほか1社）');
   // 支払方法が空、料金が無い・文だけ のときは出さない
   await page.locator('#transportDocPayment').fill('');
   await printTransportDocs(page);
