@@ -502,7 +502,7 @@
                     <legend class="form-label">出力する書面</legend>
                     <label style="display: block; margin: 6px 0; cursor: pointer;"><input type="radio" name="transportDocType" value="shipper" checked onchange="updateTransportDocsForm()"> <strong>荷主との書面</strong>（申込書・引受書）</label>
                     <div id="transportDocShipperKinds" style="margin: 0 0 8px 24px;">
-                        <label style="display: block; margin: 4px 0; cursor: pointer;"><input type="checkbox" id="transportDocApplication" checked> 運送申込書 … 荷主に日付と担当者を書いて返してもらう</label>
+                        <label style="display: block; margin: 4px 0; cursor: pointer;"><input type="checkbox" id="transportDocApplication" checked> 運送申込書 … 荷主に担当者名を書いて返してもらう</label>
                         <label style="display: block; margin: 4px 0; cursor: pointer;"><input type="checkbox" id="transportDocAcceptance" checked> 運送引受書 … 当社から荷主に渡す</label>
                     </div>
                     <label style="display: block; margin: 6px 0; cursor: pointer;"><input type="radio" name="transportDocType" value="request" onchange="updateTransportDocsForm()"> <strong>運送依頼書</strong>（他社に回すとき、委託先に渡す）</label>
@@ -511,7 +511,7 @@
                 <div id="transportDocsNote" role="status" style="margin-bottom: 12px; padding: 8px 10px; border-radius: 4px; background: #f3f6fa; font-size: 0.9rem;"></div>
                 <div id="transportDocsDocFields">
                     <div class="form-group">
-                        <label class="form-label" for="transportDocIssueDate">交付日</label>
+                        <label class="form-label" for="transportDocIssueDate">書面の日付（空欄なら、受注を登録した日）</label>
                         <input type="date" class="form-input-full" id="transportDocIssueDate">
                     </div>
                     <div class="form-group">
@@ -524,7 +524,7 @@
                         <input type="text" class="form-input-full jp-input" id="transportDocStaff" lang="ja" inputmode="text">
                     </div>
                     <fieldset class="form-group" id="transportDocHandling" style="border: none; padding: 0; margin: 0 0 12px;">
-                        <legend class="form-label">運転者がする積込み・取卸し（必須。料金は運賃と分けて書く決まりです）</legend>
+                        <legend class="form-label">運転者がする積込み・取卸し（したときは「有」にして、料金を運賃と分けて入れる）</legend>
                         <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 6px 0;">
                             <span style="min-width: 4.5em;">積込み</span>
                             <label style="cursor: pointer;"><input type="radio" name="transportDocLoad" value="無" onchange="updateTransportDocHandling()"> 無</label>
@@ -2063,8 +2063,12 @@
             try { console.table(logStats); } catch(_) { console.log('LOG_STATS', JSON.stringify(logStats)); }
         }
 
+        // クラウドの id → 登録日時（created_at）。運送書面の日付に使うだけなので、受注データには入れない
+        const orderRegisteredAt = new Map();
+
         // 行正規化（Supabase→画面）
         function normalizeOrderRow(row) {
+            if (row.id != null && row.created_at) orderRegisteredAt.set(String(row.id), row.created_at);
             return {
                 id: row.id,
                 orderNo: row.order_no || row.orderno || row.orderNo,
@@ -5871,7 +5875,7 @@ updateStatsFromView();
             const prefs = loadTransportDocPrefs();
             document.getElementById('transportDocApplication').checked = true;
             document.getElementById('transportDocAcceptance').checked = true;
-            document.getElementById('transportDocIssueDate').value = toYmdLocal(new Date());
+            document.getElementById('transportDocIssueDate').value = '';
             document.getElementById('transportDocStaff').value = prefs.staff || '';
             document.getElementById('transportDocSubcontractor').value = prefs.subcontractor || '';
             const y = currentMonth.getFullYear();
@@ -5896,12 +5900,12 @@ updateStatsFromView();
             return type + ':' + names.filter((v, i) => v && names.indexOf(v) === i).sort().join('/');
         }
 
-        // 金額は前の相手・別の種類の書面のものを引き継がない。積込み・取卸しの有無だけ、同じ相手に前回選んだものを入れる
+        // 金額は前の相手・別の種類の書面のものを引き継がない。積込み・取卸しは「無」から始め、同じ相手に前回「有」を選んでいればそれを入れる
         function resetTransportDocCharges(type) {
             ['transportDocFuel', 'transportDocToll', 'transportDocWork', 'transportDocWorkFee', 'transportDocLoadFee', 'transportDocUnloadFee'].forEach(id => { document.getElementById(id).value = ''; });
             document.getElementById('transportDocExtras').open = false;
             const saved = (loadTransportDocPrefs().handling || {})[transportDocPartyKey(type)] || {};
-            [['transportDocLoad', saved.load], ['transportDocUnload', saved.unload]].forEach(x => {
+            [['transportDocLoad', saved.load || '無'], ['transportDocUnload', saved.unload || '無']].forEach(x => {
                 document.querySelectorAll(`input[name="${x[0]}"]`).forEach(r => { r.checked = (r.value === x[1]); });
             });
             updateTransportDocHandling();
@@ -6005,6 +6009,15 @@ updateStatsFromView();
         function formatSlashDate(ymd) {
             const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(ymd || ''));
             return m ? `${m[1]}/${m[2]}/${m[3]}` : String(ymd || '');
+        }
+
+        // 受注を登録した日。クラウドの登録日時から出し、まだ分からない受注は受注番号の日付で代える
+        function orderRegisteredYmd(order) {
+            const at = new Date(orderRegisteredAt.get(cloudRowIdOf(order.id)) || NaN);
+            if (!isNaN(at)) return toYmdLocal(at);
+            const m = /^R(\d{2})(\d{2})(\d{2})-/.exec(String(order.orderNo || ''));
+            const ymd = m ? `20${m[1]}-${m[2]}-${m[3]}` : '';
+            return isValidYmd(ymd) ? ymd : '';
         }
 
         function sortOrdersByDate(list) {
@@ -6126,6 +6139,18 @@ updateStatsFromView();
                 address: masterParty ? (masterParty.address || '') : '',
                 tel: masterParty ? (masterParty.tel || '') : ''
             };
+            // 日付は受注を登録した日（ローカルネットNEXTの申込日と同じ。2027-01-02 ユーザー決定）。
+            // 渡した日とは限らないので「交付日」とは書かず、実際に作った日を紙の下に載せる
+            const dateName = kind === 'acceptance' ? '引受日' : '申込日';
+            const dates = opts.issueDate ? [opts.issueDate]
+                : (mains.length ? mains : groupOrders).map(orderRegisteredYmd).filter((v, i, a) => a.indexOf(v) === i);
+            const datePerRow = dates.length > 1;
+            const registeredLabel = o => {   // 運送日と同じ年なら月日だけ（1行に収める）
+                const d = orderRegisteredYmd(o);
+                return d && d.slice(0, 4) === String(o.date || '').slice(0, 4) ? d.slice(5).replace('-', '/') : formatSlashDate(d);
+            };
+            const docDate = datePerRow ? 'Ⅱの登録日のとおり' : (formatReiwaDate(dates[0]) || '令和　　　年　　　月　　　日');
+
             const applicant = isRequest ? self : other;     // 申込者
             const carrier = isRequest ? other : self;       // 運送を引き受ける者
 
@@ -6138,7 +6163,7 @@ updateStatsFromView();
                 if (price == null) fareMissing++;
                 else fare += price;
                 return `<tr>
-                    <td class="center">${escHtml(formatSlashDate(o.date))}<div class="sub">${escHtml(o.orderNo || '')}</div></td>
+                    <td class="center">${escHtml(formatSlashDate(o.date))}<div class="sub" style="white-space: nowrap;">${escHtml(o.orderNo || '')}${datePerRow ? `（登録 ${escHtml(registeredLabel(o))}）` : ''}</div></td>
                     <td>${placeLabel(o.pickupLocation, o.pickupAddress)}</td>
                     <td>${placeLabel(o.deliveryLocation, o.deliveryAddress)}</td>
                     <td>${escHtml(o.cargo || '')}</td>
@@ -6224,7 +6249,7 @@ updateStatsFromView();
             <div class="doc">
                 <h1>${title}</h1>
                 <div class="basis">${basis}</div>
-                <div class="issue">${single ? `<span class="order-no">受注番号：${escHtml(single.orderNo || '')}</span>` : ''}${isApplication ? '申込日：令和　　　年　　　月　　　日' : '交付日：' + escHtml(formatReiwaDate(opts.issueDate))}</div>
+                <div class="issue">${single ? `<span class="order-no">受注番号：${escHtml(single.orderNo || '')}</span>` : ''}${dateName}：${escHtml(docDate)}</div>
 
                 <h2>Ⅰ 運送契約の当事者等</h2>
                 <table>
@@ -6263,9 +6288,9 @@ updateStatsFromView();
                     上記のとおり運送を${kind === 'acceptance' ? '引き受けます' : '申し込みます'}。
                     <div class="sign">${isApplication
                         ? `申込者　${escHtml(other.name)}　　ご担当者：<span class="write-in"></span>`
-                        : `${escHtml(formatReiwaDate(opts.issueDate))}　${isRequest ? '申込者' : '運送引受者（貨物自動車運送事業者）'}　${escHtml(companyInfo.name)}`}</div>
+                        : `${datePerRow ? '' : escHtml(docDate) + '　'}${isRequest ? '申込者' : '運送引受者（貨物自動車運送事業者）'}　${escHtml(companyInfo.name)}`}</div>
                 </div>
-                <div class="legend"><i></i> の欄と${isApplication ? '申込日' : '交付日'}は、法律で記載が必要な項目です。</div>
+                <div class="legend"><i></i> の欄と${dateName}は、法律で記載が必要な項目です。${opts.issueDate ? '' : dateName + 'は受注を登録した日です。'}この書面の作成日：${escHtml(formatReiwaDate(toYmdLocal(new Date())))}</div>
             </div>`;
         }
 
@@ -6310,7 +6335,7 @@ ${bodyHtml}
                 return;
             }
             const opts = {
-                issueDate: document.getElementById('transportDocIssueDate').value || toYmdLocal(new Date()),
+                issueDate: document.getElementById('transportDocIssueDate').value,   // 空なら受注ごとの登録日
                 payment: textOf('transportDocPayment'),
                 fuel: textOf('transportDocFuel'),
                 toll: textOf('transportDocToll'),
@@ -6365,7 +6390,7 @@ ${bodyHtml}
                 alert(`選んだ受注の相手が${groups.length}社あります。${perSheet.join('・')}は全部の紙に同じ内容で載ってしまうので、1社ずつ選んで出してください。`);
                 return;
             }
-            // 受注や顧客マスタの側で空いている必須項目と、渡す時期・相手の注意を、出す前に知らせる
+            // 受注や顧客マスタの側で空いている必須項目と、相手の注意を、出す前に知らせる
             const mainOrders = [].concat(...groups.map(g => g.orders)).filter(o => !isHighwayOrder(o));
             const gaps = [];
             const noAddress = groups.map(g => g.key).filter(name => { const p = findPartyInMaster(name); return !p || !p.address; });
@@ -6374,8 +6399,6 @@ ${bodyHtml}
             if (noPrice.length) gaps.push(`・${type === 'request' ? '金額を特記事項から読み取れない' : '金額が0円の'}受注：` + noPrice.map(o => o.orderNo).join('、'));
             const notes = [];
             if (gaps.length) notes.push('法律で必要な項目が空いたまま印刷されます。手で書き入れてから渡してください。\n' + gaps.join('\n'));
-            const late = mainOrders.filter(o => o.date && o.date < opts.issueDate).length;
-            if (late) notes.push(`運送日が交付日より前の受注が ${late}件あります。書面は運送の前に渡す決まりです。交付日はさかのぼらせず、実際に渡す日を入れてください。`);
             const carriers = type === 'request' ? [] : groups.map(g => g.key).filter(name => isCarrierParty(name, opts.carrierKeys));
             if (carriers.length) notes.push(`運送会社から受けた仕事が入っています：${carriers.join('、')}\nこの分は頼んだ側の運送会社が書面を出す決まりで、当社から申込書・引受書を出す必要はありません。`);
             if (notes.length && !confirm(notes.join('\n\n') + '\n\nこのまま印刷画面を開きますか？')) return;
@@ -6383,7 +6406,7 @@ ${bodyHtml}
             const body = groups.map(g => kinds.map(k => buildTransportDocPage(k, g.key, g.orders, opts)).join('')).join('');
             const label = kinds.length > 1 ? '運送申込書・引受書' : TRANSPORT_DOC_TITLES[kinds[0]];
             const who = groups.length === 1 ? groups[0].key : `${groups[0].key}ほか${groups.length - 1}件`;
-            const title = `${label}_${who}_${opts.issueDate.replace(/-/g, '')}`.replace(/[\\/:*?"<>|]/g, '');
+            const title = `${label}_${who}_${toYmdLocal(new Date()).replace(/-/g, '')}`.replace(/[\\/:*?"<>|]/g, '');
 
             // 次回の既定値として覚える（この端末だけ）
             prefs.staff = opts.staff;
